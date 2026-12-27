@@ -229,7 +229,7 @@ const API = 'https://api.spotify.com/v1';
 let rows = [], results = [], filter = 'all';
 
 $('redir').textContent = REDIRECT;
-$('cid').value = localStorage.getItem('las_cid') || '';
+$('cid').value = localStorage.getItem('las_cid') || '9cf3ee6720f34cbba38cbe4b953771aa';
 
 function say(id, text, err) { $(id).innerHTML = text ? '<div class="msg' + (err ? ' err' : '') + '"></div>' : ''; if (text) $(id).firstChild.textContent = text; }
 function enable(id, on) { $(id).classList.toggle('off', !on); }
