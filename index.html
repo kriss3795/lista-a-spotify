@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lista a Spotify</title>
+<style>
+  :root { --bg:#101412; --panel:#19201c; --line:#2b3530; --text:#ecf1ee; --soft:#9aa8a0; --green:#1ed760; --yellow:#f2c14e; --red:#ef6b5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:30px; margin:0 0 4px; letter-spacing:-.5px; }
+  h2 { font-size:19px; margin:0 0 12px; }
+  p { margin:0 0 12px; }
+  .soft { color:var(--soft); font-size:14px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; margin-top:20px; }
+  section.off { opacity:.45; pointer-events:none; }
+  .num { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center; border-radius:50%; background:var(--green); color:#04130a; font-weight:700; font-size:14px; margin-right:8px; }
+  label { display:block; font-size:14px; color:var(--soft); margin:10px 0 4px; }
+  input[type=text], select { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:#0d110f; color:var(--text); font:inherit; }
+  button { font:inherit; font-weight:600; padding:10px 18px; border-radius:999px; border:0; background:var(--green); color:#04130a; cursor:pointer; margin-top:12px; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  code { background:#0d110f; border:1px solid var(--line); padding:2px 6px; border-radius:6px; font-size:13px; word-break:break-all; }
+  .row { display:grid; grid-template-columns:22px 1fr 1fr; gap:12px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .row small { display:block; color:var(--soft); }
+  .tag { display:inline-block; font-size:12px; font-weight:700; padding:1px 8px; border-radius:999px; margin-bottom:4px; }
+  .ok { background:rgba(30,215,96,.15); color:var(--green); }
+  .dud { background:rgba(242,193,78,.15); color:var(--yellow); }
+  .no { background:rgba(239,107,94,.15); color:var(--red); }
+  .bar { height:8px; background:#0d110f; border-radius:99px; overflow:hidden; margin:12px 0; }
+  .bar div { height:100%; width:0; background:var(--green); transition:width .2s; }
+  .msg { margin-top:12px; padding:10px 12px; border-radius:8px; background:#0d110f; border:1px solid var(--line); font-size:14px; }
+  .msg.err { border-color:var(--red); color:#ffc9c2; }
+  .filters button { margin-right:6px; padding:6px 14px; font-size:14px; }
+  a { color:var(--green); }
+  @media (max-width:600px){ .row { grid-template-columns:22px 1fr; } .row .pick { grid-column:2; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Lista a Spotify</h1>
+  <p class="soft">Sube un archivo CSV o M3U con tus canciones y conviértelo en una playlist de tu cuenta, usando la conexión oficial de Spotify.</p>
+
+  <section id="s1">
+    <h2><span class="num">1</span>Conectar con Spotify</h2>
+    <div id="setup">
+      <p class="soft">Pega aquí el Client ID de tu app de Spotify (se guarda solo en este navegador).</p>
+      <label for="cid">Client ID</label>
+      <input type="text" id="cid" placeholder="32 letras y números" autocomplete="off">
+      <p class="soft" style="margin-top:12px">En el panel de Spotify, la Redirect URI debe ser exactamente esta:<br><code id="redir"></code></p>
+      <button id="login">Conectar mi cuenta</button>
+    </div>
+    <div id="connected" hidden>
+      <p>Conectado como <strong id="who"></strong>.</p>
+      <button class="ghost" id="logout">Desconectar</button>
+    </div>
+    <div id="authmsg"></div>
+  </section>
+
+  <section id="s2" class="off">
+    <h2><span class="num">2</span>Subir la lista</h2>
+    <p class="soft">CSV con columnas de artista, canción y álbum (el álbum es opcional), o una lista M3U o M3U8.</p>
+    <input type="file" id="file" accept=".csv,.txt,.tsv,.m3u,.m3u8">
+    <div id="filemsg"></div>
+    <button id="search" disabled>Buscar las canciones en Spotify</button>
+    <div class="bar" id="bar" hidden><div></div></div>
+    <p class="soft" id="progress"></p>
+  </section>
+
+  <section id="s3" class="off">
+    <h2><span class="num">3</span>Revisar</h2>
+    <p class="soft" id="summary"></p>
+    <div class="filters">
+      <button class="ghost" data-f="all">Todas</button>
+      <button class="ghost" data-f="dud">Dudosas</button>
+      <button class="ghost" data-f="no">No encontradas</button>
+    </div>
+    <div id="list" style="margin-top:12px"></div>
+  </section>
+
+  <section id="s4" class="off">
+    <h2><span class="num">4</span>Crear la playlist</h2>
+    <label for="plname">Nombre de la playlist</label>
+    <input type="text" id="plname" maxlength="100">
+    <label><input type="checkbox" id="plpublic"> Hacerla pública (si no marcas, queda privada)</label>
+    <button id="create">Crear playlist en mi Spotify</button>
+    <div id="createmsg"></div>
+  </section>
+
+  <section id="s5" class="off">
+    <h2>Al revés: pasar una playlist de Spotify a un archivo</h2>
+    <p class="soft">Elige una de tus playlists, o pega el enlace de cualquier playlist que puedas ver, y descárgala como CSV o M3U.</p>
+    <label for="mypl">Mis playlists</label>
+    <select id="mypl"><option value="">Cargando...</option></select>
+    <label for="pllink">O pega el enlace de una playlist</label>
+    <input type="text" id="pllink" placeholder="https://open.spotify.com/playlist/...">
+    <button id="expcsv">Descargar CSV</button>
+    <button id="expm3u" class="ghost">Descargar M3U</button>
+    <div id="expmsg"></div>
+  </section>
+</main>
+
+<script>
+/* ===== PURE-START (funciones sin navegador, se pueden probar aparte) ===== */
+function norm(s) {
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/\s-\s.*(remaster|version|versión|edit|mix|live|en vivo|mono|stereo|bonus|deluxe).*$/i, ' ')
+    .replace(/\b(feat|ft|featuring)\b.*$/, ' ')
+    .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function splitLine(line, d) {
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === d) { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out.map(x => x.trim());
+}
+
+function parseCSV(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (!lines.length) return [];
+  const first = lines[0];
+  const d = [',', ';', '\t'].map(x => [x, first.split(x).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const head = splitLine(first, d).map(norm);
+  const find = (words) => head.findIndex(h => words.some(w => h === w || h.startsWith(w)));
+  let iA = find(['artist', 'artista', 'interprete', 'banda']);
+  let iT = find(['track', 'song', 'cancion', 'title', 'titulo', 'tema', 'nombre', 'name']);
+  let iL = find(['album', 'disco']);
+  let start = 1;
+  if (iA < 0 || iT < 0) { iA = 0; iT = 1; iL = head.length > 2 ? 2 : -1; start = 0; }
+  const rows = [];
+  for (let i = start; i < lines.length; i++) {
+    const c = splitLine(lines[i], d);
+    const title = c[iT] || '', artist = c[iA] || '';
+    if (!title && !artist) continue;
+    rows.push({ artist, title, album: iL >= 0 ? (c[iL] || '') : '' });
+  }
+  return rows;
+}
+
+function parseM3U(text) {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const rows = []; let pending = null, album = '';
+  const fromLabel = (label) => {
+    const i = label.indexOf(' - ');
+    return i > 0 ? { artist: label.slice(0, i).trim(), title: label.slice(i + 3).trim() } : { artist: '', title: label.trim() };
+  };
+  for (const l of lines) {
+    if (/^#EXTINF:/i.test(l)) { const p = l.indexOf(','); pending = fromLabel(p >= 0 ? l.slice(p + 1) : ''); }
+    else if (/^#EXTALB:/i.test(l)) album = l.slice(8).trim();
+    else if (/^#EXTART:/i.test(l)) { if (pending && !pending.artist) pending.artist = l.slice(8).trim(); }
+    else if (l.startsWith('#')) continue;
+    else {
+      let r = pending;
+      if (!r || !r.title) {
+        let name = l.split(/[\\/]/).pop().replace(/\.[a-z0-9]{2,5}$/i, '').replace(/^\d+[\s._-]+/, '');
+        try { name = decodeURIComponent(name); } catch (e) {}
+        r = fromLabel(name);
+      }
+      rows.push({ artist: r.artist, title: r.title, album });
+      pending = null; album = '';
+    }
+  }
+  return rows;
+}
+
+function parseFile(name, text) {
+  return /\.m3u8?$/i.test(name) || /^\uFEFF?#EXTM3U/i.test(text) ? parseM3U(text) : parseCSV(text);
+}
+
+/* Puntaje: 3 = calza título y artista, 2 = calza título, 1 = parecido, 0 = nada */
+function score(row, t) {
+  const a = norm(row.title), b = norm(t.name);
+  const titleEq = a && a === b;
+  const titleNear = a && b && (a.includes(b) || b.includes(a));
+  const ra = norm(row.artist);
+  const artistOk = !ra || (t.artists || []).some(x => { const n = norm(x.name); return n && (n === ra || n.includes(ra) || ra.includes(n)); });
+  let s = 0;
+  if (titleEq && artistOk) s = 3; else if (titleNear && artistOk) s = 2.5; else if (titleEq) s = 2; else if (titleNear || artistOk) s = 1;
+  if (row.album && t.album && norm(row.album) === norm(t.album.name)) s += 0.3;
+  return s;
+}
+
+function classify(row, tracks) {
+  const seen = new Set();
+  const cands = tracks.filter(t => t && t.uri && !seen.has(t.uri) && seen.add(t.uri))
+    .map(t => ({ t, s: score(row, t) })).sort((x, y) => y.s - x.s).slice(0, 6);
+  if (!cands.length) return { status: 'no', cands: [] };
+  const needArtist = !!norm(row.artist);
+  const good = cands[0].s >= 3 && needArtist;
+  return { status: good ? 'ok' : 'dud', cands: cands.map(c => c.t) };
+}
+function toCSV(tracks) {
+  const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  return '\uFEFF' + ['Artista,Canción,Álbum,Enlace'].concat(
+    tracks.map(t => [t.artist, t.title, t.album, t.url].map(q).join(','))).join('\r\n') + '\r\n';
+}
+function toM3U(tracks) {
+  const one = (v) => String(v || '').replace(/[\r\n]+/g, ' ');
+  return '#EXTM3U\n' + tracks.map(t =>
+    (t.album ? '#EXTALB:' + one(t.album) + '\n' : '') +
+    '#EXTINF:' + Math.round((t.ms || 0) / 1000) + ',' + one(t.artist) + ' - ' + one(t.title) + '\n' + t.url).join('\n') + '\n';
+}
+function playlistIdFrom(text) {
+  const m = /playlist[\/:]([A-Za-z0-9]{22})/.exec(text || '') || /^([A-Za-z0-9]{22})$/.exec((text || '').trim());
+  return m ? m[1] : '';
+}
+function flatTrack(entry) {
+  const t = entry && (entry.item || entry.track);
+  if (!t || !t.name) return null;
+  return { artist: (t.artists || []).map(a => a.name).join(', '), title: t.name, album: (t.album && t.album.name) || '',
+    ms: t.duration_ms, url: (t.external_urls && t.external_urls.spotify) || t.uri || '' };
+}
+/* ===== PURE-END ===== */
+
+const $ = (id) => document.getElementById(id);
+const REDIRECT = location.origin + location.pathname;
+const SCOPES = 'playlist-modify-private playlist-modify-public playlist-read-private playlist-read-collaborative';
+const API = 'https://api.spotify.com/v1';
+let rows = [], results = [], filter = 'all';
+
+$('redir').textContent = REDIRECT;
+$('cid').value = localStorage.getItem('las_cid') || '';
+
+function say(id, text, err) { $(id).innerHTML = text ? '<div class="msg' + (err ? ' err' : '') + '"></div>' : ''; if (text) $(id).firstChild.textContent = text; }
+function enable(id, on) { $(id).classList.toggle('off', !on); }
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const rand = (n) => b64(crypto.getRandomValues(new Uint8Array(n)));
+
+/* ---------- Conexión (Authorization Code con PKCE, sin secreto) ---------- */
+$('login').onclick = async () => {
+  const cid = $('cid').value.trim();
+  if (!/^[0-9a-f]{32}$/i.test(cid)) return say('authmsg', 'El Client ID debe tener 32 letras y números. Cópialo desde el panel de Spotify.', true);
+  localStorage.setItem('las_cid', cid);
+  const verifier = rand(64), state = rand(16);
+  sessionStorage.setItem('las_verifier', verifier); sessionStorage.setItem('las_state', state);
+  const challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
+    response_type: 'code', client_id: cid, scope: SCOPES, redirect_uri: REDIRECT,
+    state, code_challenge_method: 'S256', code_challenge: challenge });
+};
+
+async function tokenRequest(params) {
+  const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: localStorage.getItem('las_cid'), ...params }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error_description || j.error || 'No se pudo obtener el permiso');
+  sessionStorage.setItem('las_token', j.access_token);
+  sessionStorage.setItem('las_exp', Date.now() + (j.expires_in - 60) * 1000);
+  if (j.refresh_token) sessionStorage.setItem('las_refresh', j.refresh_token);
+}
+
+async function token() {
+  if (Date.now() > +sessionStorage.getItem('las_exp')) {
+    const rt = sessionStorage.getItem('las_refresh');
+    if (!rt) throw new Error('La sesión venció. Vuelve a conectar tu cuenta.');
+    await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt });
+  }
+  return sessionStorage.getItem('las_token');
+}
+
+async function api(path, opts = {}, tries = 0) {
+  const r = await fetch((path.startsWith('http') ? path : API + path), { ...opts, headers: { Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' } });
+  if (r.status === 429 && tries < 5) {            // Spotify pide esperar: obedecemos
+    const wait = (+r.headers.get('Retry-After') || 2) + 1;
+    $('progress').textContent = 'Spotify pidió una pausa de ' + wait + ' segundos. Esperando...';
+    await sleep(wait * 1000);
+    return api(path, opts, tries + 1);
+  }
+  if (!r.ok) { let m = r.status + ''; try { m = (await r.json()).error.message + ' (' + r.status + ')'; } catch (e) {} throw new Error(m); }
+  return r.status === 204 ? null : r.json();
+}
+
+function logout() { ['las_token', 'las_exp', 'las_refresh'].forEach(k => sessionStorage.removeItem(k)); showAuth(null); }
+$('logout').onclick = logout;
+
+function showAuth(name) {
+  $('setup').hidden = !!name; $('connected').hidden = !name;
+  if (name) $('who').textContent = name;
+  enable('s2', !!name); enable('s5', !!name);
+  if (name) loadMyPlaylists();
+}
+
+async function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('error')) say('authmsg', 'Spotify no dio el permiso: ' + q.get('error'), true);
+  if (q.get('code')) {
+    history.replaceState(null, '', REDIRECT);
+    if (q.get('state') !== sessionStorage.getItem('las_state')) return say('authmsg', 'La respuesta de Spotify no calza con esta sesión. Intenta conectar de nuevo.', true);
+    try { await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: sessionStorage.getItem('las_verifier') }); }
+    catch (e) { return say('authmsg', e.message, true); }
+  }
+  if (sessionStorage.getItem('las_token')) {
+    try { const me = await api('/me'); showAuth(me.display_name || me.id); }
+    catch (e) { logout(); say('authmsg', 'No se pudo confirmar la conexión: ' + e.message, true); }
+  }
+}
+
+/* ---------- Archivo ---------- */
+$('file').onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  const buf = await f.arrayBuffer();
+  let text = new TextDecoder('utf-8').decode(buf);
+  if (text.includes('\uFFFD')) text = new TextDecoder('windows-1252').decode(buf);   // archivos antiguos con tildes
+  rows = parseFile(f.name, text).filter(r => r.title);
+  $('search').disabled = !rows.length;
+  if (!rows.length) return say('filemsg', 'No encontré canciones en el archivo. Revisa que tenga columnas de artista y canción.', true);
+  const ex = rows[0];
+  say('filemsg', rows.length + ' canciones leídas. Primera: "' + ex.title + '" de ' + (ex.artist || 'artista desconocido') + (ex.album ? ', álbum "' + ex.album + '"' : '') + '. Si eso se ve mal, las columnas del archivo están en otro orden.');
+  if (!$('plname').value) $('plname').value = f.name.replace(/\.[^.]+$/, '');
+};
+
+/* ---------- Búsqueda ---------- */
+async function searchOne(row) {
+  const clean = (s) => s.replace(/["']/g, ' ');
+  const go = async (q) => ((await api('/search?' + new URLSearchParams({ q, type: 'track', limit: 5 }))).tracks || {}).items || [];
+  let found = [];
+  if (row.artist) found = await go('track:' + clean(row.title) + ' artist:' + clean(row.artist));
+  let c = classify(row, found);
+  if (c.status !== 'ok') {                        // segundo intento, búsqueda libre
+    await sleep(120);
+    found = found.concat(await go((clean(row.title) + ' ' + clean(row.artist)).trim()));
+    c = classify(row, found);
+  }
+  return c;
+}
+
+$('search').onclick = async () => {
+  $('search').disabled = true; $('bar').hidden = false; results = [];
+  try {
+    for (let i = 0; i < rows.length; i++) {
+      const c = await searchOne(rows[i]);
+      results.push({ row: rows[i], ...c, pick: c.cands[0] ? c.cands[0].uri : '', use: c.status === 'ok' });
+      $('bar').firstChild.style.width = ((i + 1) / rows.length * 100) + '%';
+      $('progress').textContent = 'Buscando ' + (i + 1) + ' de ' + rows.length;
+      await sleep(150);                           // ritmo tranquilo, sin apurar a Spotify
+    }
+    $('progress').textContent = 'Búsqueda terminada.';
+    enable('s3', true); enable('s4', true); render();
+  } catch (e) { $('progress').textContent = ''; say('filemsg', 'La búsqueda se detuvo: ' + e.message, true); }
+  $('search').disabled = false;
+};
+
+/* ---------- Revisión ---------- */
+const label = (t) => t.name + ' — ' + t.artists.map(a => a.name).join(', ') + (t.album ? ' (' + t.album.name + ')' : '');
+
+function render() {
+  const n = (s) => results.filter(r => r.status === s).length;
+  const sel = results.filter(r => r.use && r.pick).length;
+  $('summary').textContent = n('ok') + ' encontradas, ' + n('dud') + ' dudosas, ' + n('no') + ' no encontradas. Se agregarán ' + sel + ' canciones. Marca las dudosas que quieras incluir y elige la versión correcta.';
+  const list = $('list'); list.innerHTML = '';
+  results.forEach((r, i) => {
+    if (filter !== 'all' && r.status !== filter) return;
+    const div = document.createElement('div'); div.className = 'row';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = r.use; cb.disabled = !r.cands.length;
+    cb.onchange = () => { r.use = cb.checked; render(); };
+    const info = document.createElement('div');
+    const tag = document.createElement('span'); tag.className = 'tag ' + r.status;
+    tag.textContent = { ok: 'Encontrada', dud: 'Dudosa', no: 'No encontrada' }[r.status];
+    const b = document.createElement('div'); b.textContent = r.row.title;
+    const sm = document.createElement('small'); sm.textContent = [r.row.artist, r.row.album].filter(Boolean).join(', ');
+    info.append(tag, b, sm);
+    const pick = document.createElement('div'); pick.className = 'pick';
+    if (r.cands.length) {
+      const s = document.createElement('select');
+      r.cands.forEach(t => { const o = document.createElement('option'); o.value = t.uri; o.textContent = label(t); s.append(o); });
+      s.value = r.pick; s.onchange = () => { r.pick = s.value; };
+      pick.append(s);
+    } else { pick.className += ' soft'; pick.textContent = 'Sin resultados en Spotify'; }
+    div.append(cb, info, pick); list.append(div);
+  });
+}
+document.querySelectorAll('.filters button').forEach(b => b.onclick = () => { filter = b.dataset.f; render(); });
+
+/* ---------- Crear playlist ---------- */
+$('create').onclick = async () => {
+  const uris = [...new Set(results.filter(r => r.use && r.pick).map(r => r.pick))];
+  const name = $('plname').value.trim();
+  if (!uris.length) return say('createmsg', 'No hay canciones marcadas para agregar.', true);
+  if (!name) return say('createmsg', 'Ponle un nombre a la playlist.', true);
+  $('create').disabled = true; say('createmsg', 'Creando la playlist...');
+  try {
+    const pl = await api('/me/playlists', { method: 'POST', body: JSON.stringify({ name, public: $('plpublic').checked, description: 'Creada con Lista a Spotify' }) });
+    for (let i = 0; i < uris.length; i += 100) {
+      await api('/playlists/' + pl.id + '/items', { method: 'POST', body: JSON.stringify({ uris: uris.slice(i, i + 100) }) });
+      say('createmsg', 'Agregando canciones: ' + Math.min(i + 100, uris.length) + ' de ' + uris.length);
+      await sleep(300);
+    }
+    $('createmsg').innerHTML = '<div class="msg">Listo: ' + uris.length + ' canciones agregadas. <a target="_blank" rel="noopener" href="https://open.spotify.com/playlist/' + encodeURIComponent(pl.id) + '">Abrir la playlist en Spotify</a></div>';
+  } catch (e) { say('createmsg', 'No se pudo completar: ' + e.message, true); }
+  $('create').disabled = false;
+};
+
+/* ---------- Exportar playlist a archivo ---------- */
+async function pages(first, onPage) {
+  let url = first, guard = 0;
+  while (url && guard++ < 400) { const j = await api(url); onPage(j); url = j.next; if (url) await sleep(150); }
+}
+
+async function loadMyPlaylists() {
+  const sel = $('mypl');
+  try {
+    const all = [];
+    await pages('/me/playlists', j => all.push(...(j.items || []).filter(Boolean)));
+    sel.innerHTML = '';
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = all.length ? 'Elige una playlist' : 'No tienes playlists'; sel.append(o0);
+    all.forEach(p => { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.append(o); });
+  } catch (e) { sel.innerHTML = '<option value="">No se pudo cargar la lista</option>'; say('expmsg', 'No pude leer tus playlists: ' + e.message + '. Igual puedes pegar un enlace.', true); }
+}
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function exportPlaylist(kind) {
+  const id = playlistIdFrom($('pllink').value) || $('mypl').value;
+  if (!id) return say('expmsg', 'Elige una playlist o pega un enlace válido de Spotify.', true);
+  $('expcsv').disabled = $('expm3u').disabled = true;
+  try {
+    let name = $('mypl').selectedOptions[0] && $('mypl').value === id ? $('mypl').selectedOptions[0].textContent : '';
+    if (!name) { try { name = (await api('/playlists/' + id)).name; } catch (e) { name = 'playlist'; } }
+    const tracks = []; let skipped = 0;
+    await pages('/playlists/' + id + '/items', j => {
+      (j.items || []).forEach(e => { const t = flatTrack(e); t ? tracks.push(t) : skipped++; });
+      say('expmsg', 'Leyendo canciones: ' + tracks.length + (j.total ? ' de ' + j.total : ''));
+    });
+    if (!tracks.length) throw new Error('la playlist está vacía o no se puede leer');
+    const file = name.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').trim() || 'playlist';
+    if (kind === 'csv') download(file + '.csv', toCSV(tracks), 'text/csv;charset=utf-8');
+    else download(file + '.m3u8', toM3U(tracks), 'audio/x-mpegurl;charset=utf-8');
+    say('expmsg', 'Archivo descargado con ' + tracks.length + ' canciones.' + (skipped ? ' Se saltaron ' + skipped + ' elementos que no son canciones disponibles.' : ''));
+  } catch (e) { say('expmsg', 'No se pudo exportar: ' + e.message, true); }
+  $('expcsv').disabled = $('expm3u').disabled = false;
+}
+$('expcsv').onclick = () => exportPlaylist('csv');
+$('expm3u').onclick = () => exportPlaylist('m3u');
+
+boot();
+</script>
+</body>
+</html>
